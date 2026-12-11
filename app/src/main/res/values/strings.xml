@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">نُطق سكون</string>
+    <string name="tts_service_label">محرك نُطق سكون (تسكين الأواخر)</string>
+    <string name="tts_settings_title">إعدادات محرك نُطق سكون</string>
+</resources>
