@@ -26,13 +26,15 @@ data class ProcessedToken(
     val transformationType: EndingTransformationType,
     val pauseAfterMs: Int = 0,
     val isPausePosition: Boolean = false,
-    val isPauseBoundary: Boolean = isPunctuation
+    val isPauseBoundary: Boolean = isPunctuation,
+    val ttsText: String = transformed
 )
 
 data class SpeechClauseChunk(
     val text: String,
     val tokenIndices: List<Int>,
-    val pauseAfterMs: Int
+    val pauseAfterMs: Int,
+    val ttsText: String = text
 )
 
 data class SukunProcessResult(
@@ -44,7 +46,9 @@ data class SukunProcessResult(
     val arabicWordCount: Int,
     val sukunModifiedCount: Int,
     val preservedWaslCount: Int,
-    val isInputSsml: Boolean = false
+    val isInputSsml: Boolean = false,
+    val ttsText: String = processedText,
+    val ttsSsmlText: String = ssmlText
 )
 
 object ArabicSukunProcessor {
@@ -88,6 +92,14 @@ object ArabicSukunProcessor {
         "اللذان", "ذوي", "ذوى", "كي", "كَيْ",
         "يدعو", "يرجو", "يسمو", "يمحو", "يتلو", "يعلو", "ينمو", "يغزو",
         "أبو", "أخو", "حمو", "فو", "ذو", "بنو", "أولو"
+    )
+
+    // Common 3-letter words/particles with penultimate و/ي diphthongs (ay/aw) where final Sukun is crisp and safe
+    private val THREE_LETTER_DIPHTHONGS = setOf(
+        "كيف", "أين", "اين", "بين", "حيث", "فوق", "غير", "ليس", "ليت", "سوف",
+        "بيت", "يوم", "خير", "صوت", "قول", "نوم", "ليل", "عين", "طير", "خوف",
+        "موت", "زيت", "سيف", "ضيف", "شيخ", "شيء", "جيش", "لون", "ثوب", "زوج",
+        "موج", "حوض", "قوس", "سيل", "ذيل", "ويل", "لوح"
     )
 
     private val STANDALONE_DIACRITIC_NAMES = mapOf(
@@ -209,7 +221,9 @@ object ArabicSukunProcessor {
         val tokens = applySukunScope(rawTokens, config)
 
         val processedBuilder = StringBuilder(input.length + 32)
+        val ttsBuilder = StringBuilder(input.length + 32)
         val ssmlBuilder = StringBuilder("<speak>")
+        val ttsSsmlBuilder = StringBuilder("<speak>")
 
         var arabicCount = 0
         var sukunModified = 0
@@ -237,10 +251,13 @@ object ArabicSukunProcessor {
 
             if (needSpaceBefore) {
                 processedBuilder.append(' ')
+                ttsBuilder.append(' ')
                 ssmlBuilder.append(' ')
+                ttsSsmlBuilder.append(' ')
             }
 
             processedBuilder.append(token.transformed)
+            ttsBuilder.append(token.ttsText)
 
             if (token.isArabicWord) {
                 arabicCount++
@@ -252,35 +269,44 @@ object ArabicSukunProcessor {
                     sukunModified++
                 }
                 ssmlBuilder.append(escapeXml(token.transformed))
+                ttsSsmlBuilder.append(escapeXml(token.ttsText))
                 // Only insert 1ms micro-break between consecutive Arabic words when in ALL_WORDS_ALWAYS mode
                 if (config.sukunScopeMode == SukunScopeMode.ALL_WORDS_ALWAYS) {
                     val hasNextArabicWord = hasUpcomingWordWithoutPunctuation(tokens, i)
                     if (hasNextArabicWord) {
                         ssmlBuilder.append("<break time=\"1ms\"/>")
+                        ttsSsmlBuilder.append("<break time=\"1ms\"/>")
                     }
                 }
             } else if (token.isPunctuation) {
                 ssmlBuilder.append(escapeXml(token.transformed))
+                ttsSsmlBuilder.append(escapeXml(token.ttsText))
                 if (token.pauseAfterMs > 0) {
                     ssmlBuilder.append("<break time=\"${token.pauseAfterMs}ms\"/>")
+                    ttsSsmlBuilder.append("<break time=\"${token.pauseAfterMs}ms\"/>")
                 }
             } else {
                 ssmlBuilder.append(escapeXml(token.transformed))
+                ttsSsmlBuilder.append(escapeXml(token.ttsText))
                 if (token.transformationType == EndingTransformationType.REPEATED_SYMBOL_COLLAPSED &&
                     token.isPauseBoundary &&
                     token.pauseAfterMs > 0
                 ) {
                     ssmlBuilder.append("<break time=\"${token.pauseAfterMs}ms\"/>")
+                    ttsSsmlBuilder.append("<break time=\"${token.pauseAfterMs}ms\"/>")
                 }
             }
 
             if (needSpaceAfter) {
                 processedBuilder.append(' ')
+                ttsBuilder.append(' ')
                 ssmlBuilder.append(' ')
+                ttsSsmlBuilder.append(' ')
             }
         }
 
         ssmlBuilder.append("</speak>")
+        ttsSsmlBuilder.append("</speak>")
         val clauses = buildClauseChunks(tokens)
 
         return SukunProcessResult(
@@ -292,13 +318,17 @@ object ArabicSukunProcessor {
             arabicWordCount = arabicCount,
             sukunModifiedCount = sukunModified,
             preservedWaslCount = preservedWasl,
-            isInputSsml = false
+            isInputSsml = false,
+            ttsText = ttsBuilder.toString(),
+            ttsSsmlText = ttsSsmlBuilder.toString()
         )
     }
 
     private fun processSsmlInput(input: String, config: SukunConfig): SukunProcessResult {
         val ssmlOut = StringBuilder(input.length + 32)
+        val ttsSsmlOut = StringBuilder(input.length + 32)
         val plainOut = StringBuilder(input.length)
+        val ttsPlainOut = StringBuilder(input.length)
         val allTokens = mutableListOf<ProcessedToken>()
 
         var arabicCount = 0
@@ -314,10 +344,12 @@ object ArabicSukunProcessor {
                 if (closeIdx == -1) {
                     val rest = input.substring(idx)
                     ssmlOut.append(rest)
+                    ttsSsmlOut.append(rest)
                     break
                 }
                 val tag = input.substring(idx, closeIdx + 1)
                 ssmlOut.append(tag)
+                ttsSsmlOut.append(tag)
                 val lowerTag = tag.lowercase(Locale.ROOT)
                 if (lowerTag.startsWith("<say-as") && !lowerTag.endsWith("/>")) {
                     val isVerbatim = lowerTag.contains("characters") ||
@@ -339,11 +371,15 @@ object ArabicSukunProcessor {
                 val unescaped = unescapeXml(rawSegment)
                 if (verbatimSayAsDepth > 0 || unescaped.isBlank()) {
                     ssmlOut.append(rawSegment)
+                    ttsSsmlOut.append(rawSegment)
                     plainOut.append(unescaped)
+                    ttsPlainOut.append(unescaped)
                 } else {
                     val segResult = processPlainText(unescaped, config)
                     ssmlOut.append(escapeXml(segResult.processedText))
+                    ttsSsmlOut.append(escapeXml(segResult.ttsText))
                     plainOut.append(segResult.processedText)
+                    ttsPlainOut.append(segResult.ttsText)
                     allTokens.addAll(segResult.tokens)
                     arabicCount += segResult.arabicWordCount
                     sukunModified += segResult.sukunModifiedCount
@@ -363,7 +399,9 @@ object ArabicSukunProcessor {
             arabicWordCount = arabicCount,
             sukunModifiedCount = sukunModified,
             preservedWaslCount = preservedWasl,
-            isInputSsml = true
+            isInputSsml = true,
+            ttsText = ttsPlainOut.toString().trim(),
+            ttsSsmlText = ttsSsmlOut.toString()
         )
     }
 
@@ -382,21 +420,113 @@ object ArabicSukunProcessor {
                 }
                 if (shouldApplySukun) {
                     val (transformed, type) = transformArabicWord(token.original, config)
+                    val ttsSafe = buildTtsWord(
+                        transformed = transformed,
+                        type = type,
+                        config = config
+                    )
                     token.copy(
                         transformed = transformed,
                         transformationType = type,
-                        isPausePosition = atPause
+                        isPausePosition = atPause,
+                        ttsText = ttsSafe
                     )
                 } else {
                     val preserved = token.original.filter { it != TATWEEL }
                     token.copy(
                         transformed = preserved,
                         transformationType = EndingTransformationType.WASL_HARAKAT_PRESERVED,
-                        isPausePosition = false
+                        isPausePosition = false,
+                        ttsText = preserved
                     )
                 }
             }
         }
+    }
+
+    private fun buildTtsWord(
+        transformed: String,
+        type: EndingTransformationType,
+        config: SukunConfig
+    ): String {
+        if (type == EndingTransformationType.SINGLE_LETTER_PRESERVED ||
+            type == EndingTransformationType.WASL_HARAKAT_PRESERVED ||
+            type == EndingTransformationType.NON_ARABIC ||
+            type == EndingTransformationType.REPEATED_SYMBOL_COLLAPSED ||
+            type == EndingTransformationType.LONG_VOWEL_NATURAL ||
+            type == EndingTransformationType.TANWIN_ALIF_WAQF ||
+            type == EndingTransformationType.TAA_MARBUTA_TO_HA ||
+            type == EndingTransformationType.TAA_MARBUTA_SAKIN
+        ) {
+            return transformed
+        }
+
+        if (!transformed.endsWith(SUKUN)) {
+            return transformed
+        }
+
+        val letterIndices = mutableListOf<Int>()
+        for (idx in transformed.indices) {
+            if (isArabicLetter(transformed[idx])) {
+                letterIndices.add(idx)
+            }
+        }
+        if (letterIndices.size < 2) {
+            return transformed
+        }
+
+        val lastLetterIdx = letterIndices.last()
+        val lastBaseLetter = transformed[lastLetterIdx]
+        if (config.forceSukunOnWawYa && (lastBaseLetter == 'و' || lastBaseLetter == 'ي')) {
+            return transformed
+        }
+
+        // Keep explicit trailing Sukun '\u0652' on ALL regular words so Sukun stays strong.
+        // Only omit synthetic trailing Sukun when the penultimate letter is a long Madd 'و' or 'ي'
+        // (e.g. تاريخ, الرجوع, أسبوع, موضوع, كبير), because sending تاريخْ / الرجوعْ causes Google TTS
+        // to collapse the long vowel into a short kasra/damma on the preceding consonant.
+        val penultLetterIdx = letterIndices[letterIndices.size - 2]
+        val penultLetter = transformed[penultLetterIdx]
+        if (penultLetter != 'و' && penultLetter != 'ي') {
+            return transformed
+        }
+
+        // If penultimate و/ي has its own diacritic (e.g. تَطَوُّرْ, جَيِّدْ, بَيْتْ), it is a consonant/diphthong, not Madd.
+        val penultMarks = transformed.substring(penultLetterIdx + 1, lastLetterIdx)
+        if (penultMarks.any { it == SHADDA || it == SUKUN || it in VOWEL_HARAKAT }) {
+            return transformed
+        }
+
+        // If the preceding letter explicitly carries Fatha (e.g. بَيتْ, قَولْ, كَيفْ), it is a diphthong.
+        if (letterIndices.size >= 3) {
+            val prePenultIdx = letterIndices[letterIndices.size - 3]
+            val prePenultMarks = transformed.substring(prePenultIdx + 1, penultLetterIdx)
+            if (prePenultMarks.contains(FATHA)) {
+                return transformed
+            }
+        }
+
+        val unvocalizedLetters = buildString(letterIndices.size) {
+            for (idx in letterIndices) append(transformed[idx])
+        }
+        val withoutPrefix = if (unvocalizedLetters.length >= 6 &&
+            unvocalizedLetters[0] in setOf('و', 'ف', 'ب', 'ك', 'ل') &&
+            unvocalizedLetters.startsWith("ال", startIndex = 1)
+        ) {
+            unvocalizedLetters.substring(1)
+        } else {
+            unvocalizedLetters
+        }
+        val stem = if (withoutPrefix.startsWith("ال") && withoutPrefix.length >= 5) {
+            withoutPrefix.substring(2)
+        } else {
+            withoutPrefix
+        }
+        if (stem in THREE_LETTER_DIPHTHONGS) {
+            return transformed
+        }
+
+        return transformed.dropLast(1)
     }
 
     private fun isWordAtPause(tokens: List<ProcessedToken>, index: Int): Boolean {
@@ -418,20 +548,24 @@ object ArabicSukunProcessor {
     private fun buildClauseChunks(tokens: List<ProcessedToken>): List<SpeechClauseChunk> {
         val clauses = mutableListOf<SpeechClauseChunk>()
         val textBuf = StringBuilder()
+        val ttsBuf = StringBuilder()
         val indices = mutableListOf<Int>()
 
         fun flushClause(pauseAfterMs: Int) {
             val text = textBuf.toString().trim()
+            val tts = ttsBuf.toString().trim()
             if (text.isNotEmpty()) {
                 clauses.add(
                     SpeechClauseChunk(
                         text = text,
                         tokenIndices = indices.toList(),
-                        pauseAfterMs = pauseAfterMs
+                        pauseAfterMs = pauseAfterMs,
+                        ttsText = tts.ifEmpty { text }
                     )
                 )
             }
             textBuf.clear()
+            ttsBuf.clear()
             indices.clear()
         }
 
@@ -445,17 +579,25 @@ object ArabicSukunProcessor {
                 if (textBuf.isNotEmpty() && !textBuf.endsWith(' ')) {
                     textBuf.append(' ')
                 }
+                if (ttsBuf.isNotEmpty() && !ttsBuf.endsWith(' ')) {
+                    ttsBuf.append(' ')
+                }
             } else if (token.transformationType == EndingTransformationType.REPEATED_SYMBOL_COLLAPSED) {
                 if (textBuf.isNotEmpty() && !textBuf.endsWith(' ')) {
                     textBuf.append(' ')
                 }
+                if (ttsBuf.isNotEmpty() && !ttsBuf.endsWith(' ')) {
+                    ttsBuf.append(' ')
+                }
                 textBuf.append(token.transformed)
+                ttsBuf.append(token.ttsText)
                 indices.add(idx)
                 if (token.isPauseBoundary) {
                     flushClause(token.pauseAfterMs)
                 }
             } else {
                 textBuf.append(token.transformed)
+                ttsBuf.append(token.ttsText)
                 indices.add(idx)
             }
         }
@@ -1107,18 +1249,9 @@ object ArabicSukunProcessor {
 
         // 4. Handle final Waw (و) and Yaa (ي)
         if ((lastLetter == 'و' || lastLetter == 'ي') && !config.forceSukunOnWawYa) {
-            val isPureMaddKeyword = unvocalizedBase in PURE_MADD_ENDINGS || cleaned in PURE_MADD_ENDINGS
-            val isPrecededByMatchingVowel = (lastLetter == 'و' && prevChar == DAMMA) ||
-                (lastLetter == 'ي' && prevChar == KASRA)
-            val isPrecededByFathaOrSukun = prevChar == FATHA || prevChar == SUKUN
-
-            if (!hasTrailingVowel && !hasTrailingShadda && !isPrecededByFathaOrSukun &&
-                (isPureMaddKeyword || isPrecededByMatchingVowel || prevChar == null || isArabicLetter(prevChar))
-            ) {
-                // Already acts as a sakin long vowel (e.g., في, يدعو, كتابي, التي)
-                val keptMarks = trailingMarks.filter { it !in VOWEL_HARAKAT }
-                return (prefixWithoutTrailing + lastLetter + keptMarks) to EndingTransformationType.LONG_VOWEL_NATURAL
-            }
+            // Strip any trailing short vowels/tanwin/sukun while preserving natural Waw/Yaa (and shadda if present)
+            val keptMarks = trailingMarks.filter { it !in VOWEL_HARAKAT && it != SUKUN }
+            return (prefixWithoutTrailing + lastLetter + keptMarks) to EndingTransformationType.LONG_VOWEL_NATURAL
         }
 
         // 5. General Arabic consonant (or vocalized/geminated و/ي, or forced sukun on و/ي):

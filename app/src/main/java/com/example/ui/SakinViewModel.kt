@@ -176,7 +176,19 @@ class SakinViewModel(application: Application) : AndroidViewModel(application) {
         val currentState = uiState.value
         val enginePkg = currentState.engineStatus?.activeEnginePackage
             ?: currentState.config.preferredBackendEngine
-        val singleResult = ArabicSukunProcessor.process(token.transformed, currentState.config)
+        val singleResult = SukunProcessResult(
+            originalText = token.original,
+            processedText = token.transformed,
+            ssmlText = "<speak>${token.transformed}</speak>",
+            tokens = listOf(token),
+            clauseChunks = emptyList(),
+            arabicWordCount = if (token.isArabicWord) 1 else 0,
+            sukunModifiedCount = 0,
+            preservedWaslCount = 0,
+            isInputSsml = false,
+            ttsText = token.ttsText,
+            ttsSsmlText = "<speak>${token.ttsText}</speak>"
+        )
 
         playJob?.cancel()
         playJob = viewModelScope.launch {

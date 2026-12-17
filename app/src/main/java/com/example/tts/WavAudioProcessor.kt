@@ -90,9 +90,9 @@ object WavAudioProcessor {
      */
     fun trimSilenceAndFade(
         wav: WavData,
-        amplitudeThreshold: Int = 75,
+        amplitudeThreshold: Int = 40,
         leadingMarginMs: Int = 22,
-        trailingMarginMs: Int = 40,
+        trailingMarginMs: Int = 65,
         fadeMs: Int = 4
     ): WavData {
         if (wav.bitsPerSample != 16 || wav.pcmData.size < 4) return wav

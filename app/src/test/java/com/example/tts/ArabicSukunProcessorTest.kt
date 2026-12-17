@@ -275,4 +275,78 @@ class ArabicSukunProcessorTest {
         val sentenceAll = ArabicSukunProcessor.process("ذهبَ الولدُ، 1.5.", allConfig)
         assertEquals("ذهبْ الولدْ فاصلة 1.5 نقطة", sentenceAll.processedText)
     }
+
+    @Test
+    fun preservesStrongSukunOnRegularWordsWhileGuardingPenultimateWawYaMaddWords() {
+        val isolated = ArabicSukunProcessor.process(
+            "تاريخ الرجوع",
+            SukunConfig(sukunScopeMode = SukunScopeMode.ALL_WORDS_ALWAYS)
+        )
+        assertEquals("تاريخْ الرجوعْ", isolated.processedText)
+        assertEquals("تاريخ الرجوع", isolated.ttsText)
+
+        val regularStrongSukun = ArabicSukunProcessor.process(
+            "ذهبَ الولدُ إلى المدرسةِ وقرأَ كتاباً من البيتِ كيف تَطَوُّر.",
+            SukunConfig(
+                sukunScopeMode = SukunScopeMode.ALL_WORDS_ALWAYS,
+                synthesisMode = SukunSynthesisMode.WORD_BY_WORD_STITCH,
+                taaMarbutaRule = TaaMarbutaRule.HA_SAKIN
+            )
+        )
+        assertEquals(
+            "ذهبْ الولدْ إلى المدرسهْ وقرأْ كتابا منْ البيتْ كيفْ تَطَوُّرْ.",
+            regularStrongSukun.ttsText
+        )
+
+        val directMadd = ArabicSukunProcessor.process(
+            "تاريخ الرجوع أسبوع موضوع كبير.",
+            SukunConfig(
+                sukunScopeMode = SukunScopeMode.ALL_WORDS_ALWAYS,
+                synthesisMode = SukunSynthesisMode.DIRECT_TEXT_SUKUN
+            )
+        )
+        assertEquals("تاريخْ الرجوعْ أسبوعْ موضوعْ كبيرْ.", directMadd.processedText)
+        assertEquals("تاريخ الرجوع أسبوع موضوع كبير.", directMadd.ttsText)
+
+        val ssmlMadd = ArabicSukunProcessor.process(
+            "قرأتُ تاريخَ العربِ.",
+            SukunConfig(
+                sukunScopeMode = SukunScopeMode.ALL_WORDS_ALWAYS,
+                synthesisMode = SukunSynthesisMode.SSML_MICRO_BREAK
+            )
+        )
+        assertEquals("<speak>قرأتْ<break time=\"1ms\"/> تاريخ<break time=\"1ms\"/> العربْ.<break time=\"280ms\"/></speak>", ssmlMadd.ttsSsmlText)
+
+        val pauseOnly = ArabicSukunProcessor.process(
+            "أحبُّ التاريخ، وأذهبُ إلى المدرسةِ.",
+            SukunConfig(
+                sukunScopeMode = SukunScopeMode.PAUSE_ONLY_PRESERVE_WASL,
+                synthesisMode = SukunSynthesisMode.WORD_BY_WORD_STITCH,
+                taaMarbutaRule = TaaMarbutaRule.HA_SAKIN
+            )
+        )
+        assertEquals("أحبُّ التاريخْ، وأذهبُ إلى المدرسهْ.", pauseOnly.processedText)
+        assertEquals("أحبُّ التاريخ، وأذهبُ إلى المدرسهْ.", pauseOnly.ttsText)
+        assertEquals("أحبُّ التاريخ", pauseOnly.clauseChunks[0].ttsText)
+        assertEquals("وأذهبُ إلى المدرسهْ", pauseOnly.clauseChunks[1].ttsText)
+    }
+
+    @Test
+    fun keepsFinalWawAndYaaCleanWhenForceSukunDisabledAndAppliesWhenEnabled() {
+        val input = "عربيٌ والنبيُّ وأو ولو"
+
+        val disabled = ArabicSukunProcessor.process(
+            input,
+            SukunConfig(forceSukunOnWawYa = false)
+        )
+        assertEquals("عربي والنبيّ وأو ولو", disabled.processedText)
+        assertEquals("عربي والنبيّ وأو ولو", disabled.ttsText)
+
+        val enabled = ArabicSukunProcessor.process(
+            input,
+            SukunConfig(forceSukunOnWawYa = true)
+        )
+        assertEquals("عربيْ والنبيّْ وأوْ ولوْ", enabled.processedText)
+        assertEquals("عربيْ والنبيّْ وأوْ ولوْ", enabled.ttsText)
+    }
 }

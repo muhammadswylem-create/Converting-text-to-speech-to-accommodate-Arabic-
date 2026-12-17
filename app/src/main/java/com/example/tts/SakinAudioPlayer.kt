@@ -52,7 +52,7 @@ class SakinAudioPlayer(private val backendBridge: BackendTtsBridge) {
 
             if (processResult.isInputSsml) {
                 val wav = backendBridge.synthesizeWordOrTextToWav(
-                    text = processResult.ssmlText,
+                    text = processResult.ttsSsmlText,
                     speechRate = config.speechRate,
                     pitch = config.pitch,
                     preferredEngine = enginePackage,
@@ -60,7 +60,7 @@ class SakinAudioPlayer(private val backendBridge: BackendTtsBridge) {
                     trimSilence = false,
                     useCache = false
                 ) ?: backendBridge.synthesizeWordOrTextToWav(
-                    text = processResult.processedText,
+                    text = processResult.ttsText,
                     speechRate = config.speechRate,
                     pitch = config.pitch,
                     preferredEngine = enginePackage,
@@ -82,7 +82,7 @@ class SakinAudioPlayer(private val backendBridge: BackendTtsBridge) {
                 }
                 SukunSynthesisMode.SSML_MICRO_BREAK -> {
                     val wav = backendBridge.synthesizeWordOrTextToWav(
-                        text = processResult.ssmlText,
+                        text = processResult.ttsSsmlText,
                         speechRate = config.speechRate,
                         pitch = config.pitch,
                         preferredEngine = enginePackage,
@@ -90,7 +90,7 @@ class SakinAudioPlayer(private val backendBridge: BackendTtsBridge) {
                         trimSilence = false,
                         useCache = false
                     ) ?: backendBridge.synthesizeWordOrTextToWav(
-                        text = processResult.processedText,
+                        text = processResult.ttsText,
                         speechRate = config.speechRate,
                         pitch = config.pitch,
                         preferredEngine = enginePackage,
@@ -102,7 +102,7 @@ class SakinAudioPlayer(private val backendBridge: BackendTtsBridge) {
                 }
                 SukunSynthesisMode.DIRECT_TEXT_SUKUN -> {
                     val wav = backendBridge.synthesizeWordOrTextToWav(
-                        text = processResult.processedText,
+                        text = processResult.ttsText,
                         speechRate = config.speechRate,
                         pitch = config.pitch,
                         preferredEngine = enginePackage,
@@ -170,7 +170,7 @@ class SakinAudioPlayer(private val backendBridge: BackendTtsBridge) {
 
             val isSingleToken = speakableIndices.size == 1
             val wordWav = backendBridge.synthesizeWordOrTextToWav(
-                text = token.transformed,
+                text = token.ttsText,
                 speechRate = config.speechRate,
                 pitch = config.pitch,
                 preferredEngine = enginePackage,
@@ -253,12 +253,12 @@ class SakinAudioPlayer(private val backendBridge: BackendTtsBridge) {
             if (cancelRequested || !coroutineContext.isActive) break
 
             val clauseWav = backendBridge.synthesizeWordOrTextToWav(
-                text = clause.text,
+                text = clause.ttsText,
                 speechRate = config.speechRate,
                 pitch = config.pitch,
                 preferredEngine = enginePackage,
                 preferredVoiceName = config.preferredVoiceName,
-                trimSilence = true,
+                trimSilence = clauses.size > 1,
                 useCache = false
             ) ?: continue
 

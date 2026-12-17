@@ -97,7 +97,7 @@ class SakinTtsService : TextToSpeechService() {
 
             if (processed.isInputSsml) {
                 val wav = backendBridge.synthesizeWordOrTextToWav(
-                    text = processed.ssmlText,
+                    text = processed.ttsSsmlText,
                     speechRate = effectiveConfig.speechRate,
                     pitch = effectiveConfig.pitch,
                     preferredEngine = enginePkg,
@@ -105,7 +105,7 @@ class SakinTtsService : TextToSpeechService() {
                     trimSilence = false,
                     useCache = false
                 ) ?: backendBridge.synthesizeWordOrTextToWav(
-                    text = processed.processedText,
+                    text = processed.ttsText,
                     speechRate = effectiveConfig.speechRate,
                     pitch = effectiveConfig.pitch,
                     preferredEngine = enginePkg,
@@ -124,7 +124,7 @@ class SakinTtsService : TextToSpeechService() {
             }
             if (speakableTokens.size == 1 && processed.clauseChunks.size <= 1) {
                 val wav = backendBridge.synthesizeWordOrTextToWav(
-                    text = speakableTokens[0].transformed,
+                    text = speakableTokens[0].ttsText,
                     speechRate = effectiveConfig.speechRate,
                     pitch = effectiveConfig.pitch,
                     preferredEngine = enginePkg,
@@ -146,7 +146,7 @@ class SakinTtsService : TextToSpeechService() {
                 }
                 SukunSynthesisMode.SSML_MICRO_BREAK -> {
                     val wav = backendBridge.synthesizeWordOrTextToWav(
-                        text = processed.ssmlText,
+                        text = processed.ttsSsmlText,
                         speechRate = effectiveConfig.speechRate,
                         pitch = effectiveConfig.pitch,
                         preferredEngine = enginePkg,
@@ -154,7 +154,7 @@ class SakinTtsService : TextToSpeechService() {
                         trimSilence = false,
                         useCache = false
                     ) ?: backendBridge.synthesizeWordOrTextToWav(
-                        text = processed.processedText,
+                        text = processed.ttsText,
                         speechRate = effectiveConfig.speechRate,
                         pitch = effectiveConfig.pitch,
                         preferredEngine = enginePkg,
@@ -166,7 +166,7 @@ class SakinTtsService : TextToSpeechService() {
                 }
                 SukunSynthesisMode.DIRECT_TEXT_SUKUN -> {
                     val wav = backendBridge.synthesizeWordOrTextToWav(
-                        text = processed.processedText,
+                        text = processed.ttsText,
                         speechRate = effectiveConfig.speechRate,
                         pitch = effectiveConfig.pitch,
                         preferredEngine = enginePkg,
@@ -198,12 +198,12 @@ class SakinTtsService : TextToSpeechService() {
             }
 
             val clauseWav = backendBridge.synthesizeWordOrTextToWav(
-                text = clause.text,
+                text = clause.ttsText,
                 speechRate = config.speechRate,
                 pitch = config.pitch,
                 preferredEngine = enginePkg,
                 preferredVoiceName = config.preferredVoiceName,
-                trimSilence = true,
+                trimSilence = processed.clauseChunks.size > 1,
                 useCache = false
             )
 
@@ -276,7 +276,7 @@ class SakinTtsService : TextToSpeechService() {
             }
 
             val wordWav = backendBridge.synthesizeWordOrTextToWav(
-                text = token.transformed,
+                text = token.ttsText,
                 speechRate = config.speechRate,
                 pitch = config.pitch,
                 preferredEngine = enginePkg,
